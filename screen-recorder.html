@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>REC — Screen Recorder</title>
+<style>
+  /* ── Offline font stack — no internet required ── */
+
+  /* Bebas Neue substitute: Impact is pre-installed on all Windows systems
+     and gives the same tall condensed display look */
+  @font-face {
+    font-family: 'Bebas Neue';
+    src: local('Impact'), local('Arial Narrow'), local('Arial');
+    font-weight: 400;
+    font-style: normal;
+  }
+
+  /* DM Mono substitute: Cascadia Mono ships with Windows 11/Tiny11,
+     Consolas is on every Windows since Vista, Courier New is universal fallback */
+  @font-face {
+    font-family: 'DM Mono';
+    src: local('Cascadia Mono'), local('Cascadia Code'), local('Consolas'), local('Lucida Console'), local('Courier New');
+    font-weight: 400;
+    font-style: normal;
+  }
+  @font-face {
+    font-family: 'DM Mono';
+    src: local('Cascadia Mono'), local('Cascadia Code'), local('Consolas'), local('Lucida Console'), local('Courier New');
+    font-weight: 500;
+    font-style: normal;
+  }
+</style>
+<style>
+  :root {
+    --bg: #0a0a0b;
+    --surface: #111114;
+    --surface2: #18181d;
+    --border: #2a2a32;
+    --accent: #ff2d55;
+    --accent2: #ff6b35;
+    --green: #00ff88;
+    --text: #e8e8f0;
+    --muted: #5a5a6e;
+    --pulse: rgba(255,45,85,0.4);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(255,45,85,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,45,85,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+  .container { position: relative; z-index: 1; width: 100%; max-width: 580px; }
+
+  /* Header */
+  .header { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 28px; }
+  .logo { font-family: 'Bebas Neue', sans-serif; font-size: 64px; line-height: 1; letter-spacing: 4px; }
+  .logo span { color: var(--accent); }
+  .tagline { font-size: 10px; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; margin-bottom: 6px; line-height: 1.6; }
+
+  /* Status */
+  .status-row { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .status-dot.recording { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  .status-dot.ready { background: var(--green); }
+  .status-dot.done { background: var(--green); }
+  @keyframes pulse { 0%,100%{box-shadow:0 0 0 0 var(--pulse)} 50%{box-shadow:0 0 0 6px transparent} }
+  .status-text { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+  .status-text.recording { color: var(--accent); }
+  .status-text.ready, .status-text.done { color: var(--green); }
+  .timer { margin-left: auto; font-size: 22px; letter-spacing: 3px; font-variant-numeric: tabular-nums; }
+  .timer.recording { color: var(--accent); }
+
+  /* Panel */
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 2px; overflow: hidden; margin-bottom: 8px; }
+  .panel-label { font-size: 9px; letter-spacing: 3px; text-transform: uppercase; color: var(--muted); padding: 10px 16px 8px; border-bottom: 1px solid var(--border); }
+  .panel-body { padding: 14px 16px; }
+
+  /* Source picker */
+  .source-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+  .source-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    cursor: pointer;
+    padding: 6px;
+    transition: all 0.15s;
+    text-align: center;
+  }
+  .source-card:hover { border-color: var(--muted); }
+  .source-card.selected { border-color: var(--accent); background: rgba(255,45,85,0.07); }
+  .source-card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 1px; display: block; background: #000; }
+  .source-card .src-name {
+    font-size: 9px;
+    letter-spacing: 0.5px;
+    color: var(--muted);
+    margin-top: 5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .source-card.selected .src-name { color: var(--accent); }
+
+  .refresh-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 1px;
+    padding: 7px 14px;
+    cursor: pointer;
+    margin-top: 10px;
+    border-radius: 1px;
+    transition: all 0.15s;
+  }
+  .refresh-btn:hover { border-color: var(--text); color: var(--text); }
+
+  /* Res buttons */
+  .res-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .res-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--muted);
+    font-family: 'DM Mono', monospace; font-size: 12px; letter-spacing: 1px;
+    padding: 10px 8px; cursor: pointer; transition: all 0.15s; border-radius: 1px; text-align: center;
+  }
+  .res-btn:hover { border-color: var(--text); color: var(--text); }
+  .res-btn.active { border-color: var(--accent); color: var(--accent); background: rgba(255,45,85,0.06); }
+  .res-btn .res-label { font-size: 15px; font-weight: 500; display: block; margin-bottom: 2px; }
+  .res-btn .res-sub { font-size: 9px; letter-spacing: 1px; }
+
+  /* Toggles */
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .toggle-row:last-child { border-bottom: none; padding-bottom: 0; }
+  .toggle-row:first-child { padding-top: 0; }
+  .toggle-info { display: flex; flex-direction: column; gap: 2px; }
+  .toggle-name { font-size: 12px; color: var(--text); }
+  .toggle-desc { font-size: 10px; color: var(--muted); }
+  .toggle { position: relative; width: 42px; height: 22px; flex-shrink: 0; }
+  .toggle input { display: none; }
+  .toggle-track { position: absolute; inset: 0; background: var(--surface2); border: 1px solid var(--border); border-radius: 11px; cursor: pointer; transition: all 0.2s; }
+  .toggle-track::after { content:''; position:absolute; top:3px; left:3px; width:14px; height:14px; background:var(--muted); border-radius:50%; transition:all 0.2s; }
+  .toggle input:checked + .toggle-track { background: rgba(255,45,85,0.15); border-color: var(--accent); }
+  .toggle input:checked + .toggle-track::after { transform: translateX(20px); background: var(--accent); }
+
+  /* Controls */
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .btn { font-family: 'Bebas Neue', sans-serif; font-size: 18px; letter-spacing: 3px; padding: 15px 12px; border: none; border-radius: 1px; cursor: pointer; transition: all 0.15s; }
+  .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .btn-start { background: var(--accent); color: white; grid-column: 1 / -1; }
+  .btn-start:hover:not(:disabled) { background: #ff1a45; transform: translateY(-1px); box-shadow: 0 4px 20px rgba(255,45,85,0.4); }
+  .btn-start.recording { background: transparent; border: 2px solid var(--accent); color: var(--accent); animation: border-pulse 1.2s ease-in-out infinite; }
+  @keyframes border-pulse { 0%,100%{box-shadow:0 0 0 0 var(--pulse)} 50%{box-shadow:0 0 0 4px transparent} }
+  .btn-pause { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .btn-pause:hover:not(:disabled) { border-color: var(--text); }
+  .btn-discard { background: transparent; color: var(--muted); border: 1px solid var(--border); font-size: 14px; font-family: 'DM Mono', monospace; letter-spacing: 1px; }
+  .btn-discard:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+
+  /* Preview */
+  .preview-panel { margin-top: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 2px; overflow: hidden; display: none; }
+  .preview-panel.visible { display: block; }
+  .preview-panel video { width: 100%; display: block; max-height: 200px; object-fit: contain; background: #000; }
+  .preview-actions { padding: 10px 16px; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--border); }
+  .preview-info { flex: 1; font-size: 10px; color: var(--muted); letter-spacing: 1px; }
+  .btn-download { font-family: 'Bebas Neue', sans-serif; font-size: 14px; letter-spacing: 2px; padding: 9px 18px; background: var(--green); color: #000; border: none; border-radius: 1px; cursor: pointer; text-decoration: none; display: inline-block; }
+  .btn-download:hover { background: #00e67a; }
+
+  /* Meters */
+  .meter-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .meter-label { font-size: 9px; letter-spacing: 1px; color: var(--muted); width: 24px; text-transform: uppercase; }
+  .meter-bar { flex: 1; height: 4px; background: var(--surface2); border-radius: 2px; overflow: hidden; }
+  .meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--green), var(--accent2), var(--accent)); transition: width 0.05s; border-radius: 2px; }
+
+  /* Log */
+  .log { margin-top: 14px; font-size: 10px; color: var(--muted); letter-spacing: 0.5px; line-height: 1.8; }
+  .log .log-line { opacity: 0; animation: fade-in 0.3s forwards; }
+  .log .ok { color: var(--green); }
+  .log .warn { color: var(--accent2); }
+  .log .err { color: var(--accent); }
+  @keyframes fade-in { to { opacity: 1; } }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--surface2); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="header">
+    <div class="logo"><span>●</span> REC</div>
+    <div class="tagline">Desktop Screen Recorder<br>No install · No GPU · No drivers</div>
+  </div>
+
+  <div class="status-row">
+    <div class="status-dot" id="statusDot"></div>
+    <div class="status-text" id="statusText">STANDBY</div>
+    <div class="timer" id="timer">00:00:00</div>
+  </div>
+
+  <!-- Source Picker -->
+  <div class="panel">
+    <div class="panel-label">Select Screen or Window to Record</div>
+    <div class="panel-body">
+      <div class="source-grid" id="sourceGrid">
+        <div style="color:var(--muted);font-size:11px;padding:8px 0">Loading sources…</div>
+      </div>
+      <button class="refresh-btn" onclick="loadSources()">↻ Refresh Sources</button>
+    </div>
+  </div>
+
+  <!-- Resolution -->
+  <div class="panel">
+    <div class="panel-label">Resolution</div>
+    <div class="panel-body">
+      <div class="res-grid">
+        <button class="res-btn active" data-w="1280" data-h="720" onclick="selectRes(this)">
+          <span class="res-label">720p</span><span class="res-sub">1280 × 720 · HD</span>
+        </button>
+        <button class="res-btn" data-w="1920" data-h="1080" onclick="selectRes(this)">
+          <span class="res-label">1080p</span><span class="res-sub">1920 × 1080 · FHD</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Audio -->
+  <div class="panel">
+    <div class="panel-label">Audio</div>
+    <div class="panel-body">
+      <div class="toggle-row">
+        <div class="toggle-info">
+          <div class="toggle-name">Microphone</div>
+          <div class="toggle-desc">Record from your mic</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="micToggle"><div class="toggle-track"></div></label>
+      </div>
+      <div id="metersBox" style="display:none; margin-top:10px; border-top:1px solid var(--border); padding-top:10px;">
+        <div class="meter-row">
+          <span class="meter-label">MIC</span>
+          <div class="meter-bar"><div class="meter-fill" id="micMeter"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <button class="btn btn-start" id="startBtn" onclick="toggleRecording()">START RECORDING</button>
+    <button class="btn btn-pause" id="pauseBtn" onclick="togglePause()" disabled>PAUSE</button>
+    <button class="btn btn-discard" id="discardBtn" onclick="discardRecording()" disabled>DISCARD</button>
+  </div>
+
+  <!-- Preview -->
+  <div class="preview-panel" id="previewPanel">
+    <video id="previewVideo" controls></video>
+    <div class="preview-actions">
+      <div class="preview-info" id="previewInfo">—</div>
+      <a class="btn-download" id="downloadBtn" href="#" download="recording">DOWNLOAD</a>
+    </div>
+  </div>
+
+  <div class="log" id="log"></div>
+</div>
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+let state = 'idle';
+let mediaRecorder = null;
+let recordedChunks = [];
+let screenStream = null;
+let micStream = null;
+let timerInterval = null;
+let timerSeconds = 0;
+let selectedWidth = 1280;
+let selectedHeight = 720;
+let selectedSourceId = null;
+let audioCtx = null;
+let micAnalyser = null;
+let meterRAF = null;
+
+// ─── Logging ──────────────────────────────────────────────────────────────────
+function log(msg, type = '') {
+  const el = document.getElementById('log');
+  const line = document.createElement('div');
+  line.className = 'log-line' + (type ? ' ' + type : '');
+  const ts = new Date().toLocaleTimeString('en-US', { hour12: false });
+  line.textContent = `[${ts}] ${msg}`;
+  el.appendChild(line);
+  while (el.children.length > 10) el.removeChild(el.firstChild);
+}
+
+function setStatus(s) {
+  document.getElementById('statusDot').className = 'status-dot ' + s;
+  const txt = document.getElementById('statusText');
+  txt.className = 'status-text ' + s;
+  txt.textContent = { idle:'STANDBY', ready:'READY', recording:'RECORDING', paused:'PAUSED', done:'DONE' }[s] || s.toUpperCase();
+}
+
+function updateTimer() {
+  timerSeconds++;
+  const h = String(Math.floor(timerSeconds/3600)).padStart(2,'0');
+  const m = String(Math.floor((timerSeconds%3600)/60)).padStart(2,'0');
+  const s = String(timerSeconds%60).padStart(2,'0');
+  document.getElementById('timer').textContent = `${h}:${m}:${s}`;
+}
+
+// ─── Source Picker ────────────────────────────────────────────────────────────
+async function loadSources() {
+  const grid = document.getElementById('sourceGrid');
+  grid.innerHTML = '<div style="color:var(--muted);font-size:11px;padding:8px 0">Loading…</div>';
+  selectedSourceId = null;
+
+  try {
+    const sources = await window.electronAPI.getSources();
+    grid.innerHTML = '';
+
+    sources.forEach(src => {
+      const card = document.createElement('div');
+      card.className = 'source-card';
+      card.dataset.id = src.id;
+      card.innerHTML = `
+        <img src="${src.thumbnail}" alt="${src.name}">
+        <div class="src-name">${src.name}</div>
+      `;
+      card.onclick = () => {
+        document.querySelectorAll('.source-card').forEach(c => c.classList.remove('selected'));
+        card.classList.add('selected');
+        selectedSourceId = src.id;
+        log(`Source: ${src.name}`);
+      };
+      grid.appendChild(card);
+    });
+
+    // Auto-select first screen source
+    const firstScreen = sources.find(s => s.name.toLowerCase().includes('screen') || s.name.toLowerCase().includes('entire') || s.id.startsWith('screen:'));
+    if (firstScreen) {
+      const card = grid.querySelector(`[data-id="${firstScreen.id}"]`);
+      if (card) { card.click(); }
+    }
+
+    log(`Found ${sources.length} source(s)`, 'ok');
+    setStatus('ready');
+  } catch(e) {
+    grid.innerHTML = '<div style="color:var(--accent);font-size:11px;padding:8px 0">Failed to load sources</div>';
+    log('Source load error: ' + e.message, 'err');
+  }
+}
+
+// ─── Settings ─────────────────────────────────────────────────────────────────
+function selectRes(btn) {
+  if (state !== 'idle') return;
+  document.querySelectorAll('.res-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  selectedWidth = parseInt(btn.dataset.w);
+  selectedHeight = parseInt(btn.dataset.h);
+  log(`Resolution: ${selectedWidth}×${selectedHeight}`);
+}
+
+// ─── MIME ─────────────────────────────────────────────────────────────────────
+function getBestMime() {
+  // H.264 first (best for gaming + FFmpeg converts easily)
+  // VP9 fallback (better motion than VP8)
+  const types = [
+    'video/mp4; codecs="avc1.42E01E, mp4a.40.2"',
+    'video/mp4; codecs=avc1.42E01E',
+    'video/mp4',
+    'video/webm; codecs="vp9, opus"',
+    'video/webm; codecs="vp8, opus"',
+    'video/webm',
+  ]
+  return types.find(t => MediaRecorder.isTypeSupported(t)) || ''
+}
+
+// ─── WebM Duration Fix ────────────────────────────────────────────────────────
+async function fixWebmDuration(blob, durationSecs) {
+  if (!blob.type.includes('webm')) return blob;
+  try {
+    const buf = await blob.arrayBuffer();
+    const data = new Uint8Array(buf);
+    const durationMs = durationSecs * 1000;
+    for (let i = 0; i < data.length - 4; i++) {
+      if (data[i] === 0x44 && data[i+1] === 0x89) {
+        const view = new DataView(buf);
+        if (data[i+2] === 0x84) { view.setFloat32(i+3, durationMs, false); break; }
+        if (data[i+2] === 0x88) { view.setFloat64(i+3, durationMs, false); break; }
+      }
+    }
+    return new Blob([buf], { type: blob.type });
+  } catch(e) { return blob; }
+}
+
+// ─── Start Recording ──────────────────────────────────────────────────────────
+async function startRecording() {
+  if (!selectedSourceId) {
+    log('Please select a screen or window first', 'warn');
+    return;
+  }
+
+  try {
+    recordedChunks = [];
+    const wantMic = document.getElementById('micToggle').checked;
+
+    log('Capturing source…');
+
+    // Use Electron's navigator.mediaDevices with chromeMediaSource constraint
+    // This bypasses getDisplayMedia entirely and uses the source ID directly
+    // Optimized constraints for high FPS gaming capture
+    const constraints = {
+      audio: false,
+      video: {
+        mandatory: {
+          chromeMediaSource: 'desktop',
+          chromeMediaSourceId: selectedSourceId,
+          minWidth: selectedWidth,
+          maxWidth: selectedWidth,
+          minHeight: selectedHeight,
+          maxHeight: selectedHeight,
+          minFrameRate: 30,
+          maxFrameRate: 60
+        }
+      }
+    }
+
+    screenStream = await navigator.mediaDevices.getUserMedia(constraints)
+    const vTrack = screenStream.getVideoTracks()[0]
+    const settings = vTrack.getSettings()
+    log('Stream: ' + settings.width + 'x' + settings.height + ' @ ' + (settings.frameRate || '?') + 'fps ✓', 'ok')
+
+    const allTracks = [...screenStream.getVideoTracks()]
+
+    // Microphone
+    if (wantMic) {
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true }, video: false })
+        allTracks.push(...micStream.getAudioTracks())
+        log('Microphone captured ✓', 'ok')
+
+        // Meter
+        audioCtx = new AudioContext()
+        micAnalyser = audioCtx.createAnalyser()
+        audioCtx.createMediaStreamSource(new MediaStream(micStream.getAudioTracks())).connect(micAnalyser)
+        document.getElementById('metersBox').style.display = 'block'
+        drawMeter()
+      } catch(e) {
+        log('Mic denied: ' + e.message, 'warn')
+      }
+    }
+
+    const mixedStream = new MediaStream(allTracks)
+    const mimeType = getBestMime()
+    log(`Codec: ${mimeType || 'default'}`, 'ok')
+
+    // Gaming-optimized encoder settings
+    // 12 Mbps at 720p gives excellent quality without choking the encoder
+    // 250ms timeslice = less buffering = smoother capture pipeline
+    const options = {
+      videoBitsPerSecond: 12_000_000,  // 12 Mbps for gaming
+      audioBitsPerSecond: 128_000
+    }
+    if (mimeType) options.mimeType = mimeType
+
+    mediaRecorder = new MediaRecorder(mixedStream, options)
+    mediaRecorder.ondataavailable = e => { if (e.data?.size > 0) recordedChunks.push(e.data) }
+    mediaRecorder.onstop = finalizeRecording
+    mediaRecorder.onerror = e => log('Error: ' + e.error, 'err')
+
+    screenStream.getVideoTracks()[0].onended = () => {
+      if (state === 'recording' || state === 'paused') stopRecording()
+    }
+
+    mediaRecorder.start(250)  // 250ms chunks = smoother, less frame dropping
+    state = 'recording'
+
+    document.getElementById('startBtn').textContent = 'STOP RECORDING'
+    document.getElementById('startBtn').classList.add('recording')
+    document.getElementById('pauseBtn').disabled = false
+    document.getElementById('discardBtn').disabled = false
+    document.getElementById('timer').className = 'timer recording'
+    document.getElementById('previewPanel').classList.remove('visible')
+
+    timerSeconds = 0
+    document.getElementById('timer').textContent = '00:00:00'
+    timerInterval = setInterval(updateTimer, 1000)
+
+    setStatus('recording')
+    log('Recording started ●', 'ok')
+
+  } catch(err) {
+    log('Error: ' + err.name + ' — ' + err.message, 'err')
+    setStatus('ready')
+  }
+}
+
+// ─── Meter ────────────────────────────────────────────────────────────────────
+function drawMeter() {
+  const buf = new Uint8Array(128)
+  function tick() {
+    if (micAnalyser) {
+      micAnalyser.getByteFrequencyData(buf)
+      const avg = buf.reduce((a,b)=>a+b,0)/buf.length
+      document.getElementById('micMeter').style.width = Math.min(100, avg*1.5)+'%'
+    }
+    meterRAF = requestAnimationFrame(tick)
+  }
+  tick()
+}
+
+function stopMeters() {
+  if (meterRAF) cancelAnimationFrame(meterRAF)
+  document.getElementById('micMeter').style.width = '0%'
+  document.getElementById('metersBox').style.display = 'none'
+  if (audioCtx) { audioCtx.close(); audioCtx = null }
+  micAnalyser = null
+}
+
+// ─── Stop ─────────────────────────────────────────────────────────────────────
+function stopRecording() {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop()
+  ;[screenStream, micStream].forEach(s => s?.getTracks().forEach(t => t.stop()))
+  screenStream = null; micStream = null
+  clearInterval(timerInterval)
+  state = 'done'; setStatus('done')
+  document.getElementById('startBtn').textContent = 'START RECORDING'
+  document.getElementById('startBtn').classList.remove('recording')
+  document.getElementById('pauseBtn').textContent = 'PAUSE'
+  document.getElementById('pauseBtn').disabled = true
+  document.getElementById('timer').className = 'timer'
+  stopMeters()
+  log('Processing…')
+}
+
+// ─── Finalize ─────────────────────────────────────────────────────────────────
+async function finalizeRecording() {
+  if (!recordedChunks.length) { log('No data', 'warn'); state='idle'; setStatus('idle'); return; }
+
+  const actualMime = mediaRecorder.mimeType || 'video/webm'
+  let blob = new Blob(recordedChunks, { type: actualMime })
+
+  log('Converting to MP4…', 'ok')
+  document.getElementById('startBtn').textContent = 'CONVERTING…'
+  document.getElementById('startBtn').disabled = true
+
+  let finalBlob = blob
+  let ext = 'webm'
+
+  if (window.electronAPI && window.electronAPI.convertToMp4) {
+    try {
+      const arrayBuf = await blob.arrayBuffer()
+      const result = await window.electronAPI.convertToMp4(arrayBuf)
+      if (result.success && result.buffer) {
+        finalBlob = new Blob([result.buffer], { type: 'video/mp4' })
+        ext = 'mp4'
+        log('Converted to MP4 ✓', 'ok')
+      } else {
+        log('MP4 conversion failed: ' + (result.error || 'unknown') + ' — saving as WebM', 'warn')
+        finalBlob = await fixWebmDuration(blob, timerSeconds)
+      }
+    } catch(e) {
+      log('Conversion error: ' + e.message + ' — saving as WebM', 'warn')
+      finalBlob = await fixWebmDuration(blob, timerSeconds)
+    }
+  } else {
+    finalBlob = await fixWebmDuration(blob, timerSeconds)
+  }
+
+  document.getElementById('startBtn').textContent = 'START RECORDING'
+  document.getElementById('startBtn').disabled = false
+
+  const url = URL.createObjectURL(finalBlob)
+  const sizeMB = (finalBlob.size/1024/1024).toFixed(2)
+
+  document.getElementById('previewVideo').src = url
+  document.getElementById('previewInfo').textContent = ext.toUpperCase() + ' · ' + sizeMB + ' MB · ' + timerSeconds + 's'
+
+  const filename = 'recording_' + new Date().toISOString().slice(0,19).replace(/[:T]/g,'-') + '.' + ext
+  const dl = document.getElementById('downloadBtn')
+  dl.href = url
+  dl.download = filename
+
+  document.getElementById('previewPanel').classList.add('visible')
+  document.getElementById('discardBtn').disabled = false
+  state = 'idle'
+  log('Ready · ' + filename + ' · ' + sizeMB + ' MB', 'ok')
+}
+
+// ─── Controls ─────────────────────────────────────────────────────────────────
+function toggleRecording() {
+  if (state === 'idle' || state === 'done') startRecording()
+  else stopRecording()
+}
+
+function togglePause() {
+  if (!mediaRecorder) return
+  if (state === 'recording') {
+    mediaRecorder.pause(); state = 'paused'
+    clearInterval(timerInterval); setStatus('paused')
+    document.getElementById('pauseBtn').textContent = 'RESUME'
+    log('Paused')
+  } else if (state === 'paused') {
+    mediaRecorder.resume(); state = 'recording'
+    timerInterval = setInterval(updateTimer, 1000); setStatus('recording')
+    document.getElementById('pauseBtn').textContent = 'PAUSE'
+    log('Resumed')
+  }
+}
+
+function discardRecording() {
+  // Stop any active recording first
+  if (state === 'recording' || state === 'paused') {
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop()
+    ;[screenStream, micStream].forEach(s => s?.getTracks().forEach(t => t.stop()))
+    screenStream = null; micStream = null
+    clearInterval(timerInterval)
+    stopMeters()
+  }
+
+  // Clear data
+  recordedChunks = []
+
+  // Revoke old blob URL to free memory
+  const video = document.getElementById('previewVideo')
+  if (video.src && video.src.startsWith('blob:')) {
+    URL.revokeObjectURL(video.src)
+    video.src = ''
+  }
+
+  // Reset all UI to fresh state
+  document.getElementById('previewPanel').classList.remove('visible')
+  document.getElementById('previewInfo').textContent = '—'
+  document.getElementById('downloadBtn').href = '#'
+  document.getElementById('discardBtn').disabled = true
+  document.getElementById('pauseBtn').disabled = true
+  document.getElementById('pauseBtn').textContent = 'PAUSE'
+  document.getElementById('startBtn').textContent = 'START RECORDING'
+  document.getElementById('startBtn').classList.remove('recording')
+  document.getElementById('startBtn').disabled = false
+  document.getElementById('timer').textContent = '00:00:00'
+  document.getElementById('timer').className = 'timer'
+
+  // Clear log
+  document.getElementById('log').innerHTML = ''
+
+  timerSeconds = 0
+  state = 'idle'
+  setStatus('ready')
+  log('Recording discarded — ready for new recording', 'warn')
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+(function init() {
+  if (!window.electronAPI) {
+    log('electronAPI not found — are you running inside Electron?', 'err')
+    return
+  }
+  log('Loading screen sources…')
+  loadSources()
+})()
+</script>
+</body>
+</html>
